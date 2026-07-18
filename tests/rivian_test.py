@@ -3,6 +3,9 @@
 # pylint: disable=protected-access
 from __future__ import annotations
 
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, Mock
+
 import aiohttp
 import pytest
 from aresponses import ResponsesMockServer
@@ -192,6 +195,31 @@ async def test_get_live_charging_session(aresponses: ResponsesMockServer) -> Non
             == "charging_active"
         )
         await rivian.close()
+
+
+async def test_subscribe_for_charging_updates() -> None:
+    """Test the charging-session subscription payload."""
+    rivian = Rivian(app_session_token="token", user_session_token="token")
+    monitor = MagicMock()
+    monitor.connection_ack = asyncio.Event()
+    monitor.connection_ack.set()
+    unsubscribe = AsyncMock()
+    monitor.start_subscription = AsyncMock(return_value=unsubscribe)
+    rivian._ws_monitor = monitor
+    rivian._ws_connect = AsyncMock()
+    callback = Mock()
+
+    result = await rivian.subscribe_for_charging_updates("vehicle-id", callback)
+
+    assert result is unsubscribe
+    payload, passed_callback = monitor.start_subscription.await_args.args
+    assert passed_callback is callback
+    assert payload["operationName"] == "ChargingSession"
+    assert payload["variables"] == {"vehicleID": "vehicle-id"}
+    assert "subscription ChargingSession" in payload["query"]
+    assert "chargingSession(vehicleId: $vehicleID)" in payload["query"]
+    assert "liveData" in payload["query"]
+    assert "powerKW" in payload["query"]
 
 
 async def test_graphql_errors(aresponses: ResponsesMockServer) -> None:
