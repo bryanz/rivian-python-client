@@ -620,6 +620,29 @@ class Rivian:
             _LOGGER.error(ex)
             return None
 
+    async def subscribe_for_charging_updates(
+        self,
+        vehicle_id: str,
+        callback: Callable[[dict[str, Any]], None],
+    ) -> Callable | None:
+        """Subscribe to live charging-session updates for a vehicle."""
+        try:
+            await self._ws_connect()
+            assert self._ws_monitor
+            async with async_timeout.timeout(self.request_timeout):
+                await self._ws_monitor.connection_ack.wait()
+            payload = {
+                "operationName": "ChargingSession",
+                "query": "subscription ChargingSession($vehicleID: String!) { chargingSession(vehicleId: $vehicleID) { liveData { powerKW kilometersChargedPerHour rangeAddedThisSession totalChargedEnergy timeElapsed timeRemaining price currency isFreeSession vehicleChargerState startTime } } }",
+                "variables": {"vehicleID": vehicle_id},
+            }
+            unsubscribe = await self._ws_monitor.start_subscription(payload, callback)
+            _LOGGER.debug("%s subscribed to charging updates", vehicle_id)
+            return unsubscribe
+        except Exception as ex:  # pylint: disable=broad-except
+            _LOGGER.error(ex)
+            return None
+
     async def _ws_connect(self) -> ClientWebSocketResponse:
         """Initiate a websocket connection."""
 
